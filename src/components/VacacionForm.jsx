@@ -3,22 +3,7 @@ import { collection, addDoc, updateDoc, doc, serverTimestamp, db, COL } from '..
 import { useCollection } from '../hooks/useCollection';
 import { useConfig } from '../hooks/useConfig';
 import { calcularVacaciones } from '../lib/calc';
-
-/** Cuenta días hábiles (L–V) entre dos fechas inclusive, excluyendo sábado/domingo. */
-function diasHabilesEntre(inicio, fin) {
-  if (!inicio || !fin) return 0;
-  const a = new Date(inicio + 'T00:00:00');
-  const b = new Date(fin + 'T00:00:00');
-  if (b < a) return 0;
-  let n = 0;
-  const cur = new Date(a);
-  while (cur <= b) {
-    const d = cur.getDay();
-    if (d !== 0 && d !== 6) n++;
-    cur.setDate(cur.getDate() + 1);
-  }
-  return n;
-}
+import { diasHabilesEntre } from '../lib/habiles';
 
 export default function VacacionForm({ empleados, registro, onDone }) {
   const isEdit = Boolean(registro?.id);
@@ -27,13 +12,13 @@ export default function VacacionForm({ empleados, registro, onDone }) {
     inicio: '',
     fin: '',
     dias: '',
+    medioDia: false,   // marca "medio día" cuando inicio === fin
     notas: 'RH',
   });
   const [autoDias, setAutoDias] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  // Para validar contra el saldo tomable del colaborador seleccionado
   const { data: historial } = useCollection('historial');
   const { config } = useConfig();
   const calcSel = useMemo(() => {
@@ -42,7 +27,6 @@ export default function VacacionForm({ empleados, registro, onDone }) {
     return calcularVacaciones(emp, config.corte, historial);
   }, [form.nombre, empleados, historial, config.corte]);
 
-  // Si está editando, el día que ya tenía ese registro no se cuenta contra el tope
   const diasPrevios = isEdit ? Number(registro?.dias) || 0 : 0;
   const tomableEfectivo = calcSel ? calcSel.tomable + diasPrevios : null;
   const excede =
@@ -50,23 +34,32 @@ export default function VacacionForm({ empleados, registro, onDone }) {
 
   useEffect(() => {
     if (registro) {
+      const esMedio = Number(registro.dias) === 0.5 && registro.inicio === registro.fin;
       setForm({
         nombre: registro.nombre ?? '',
         inicio: registro.inicio ?? '',
         fin: registro.fin ?? '',
         dias: registro.dias ?? '',
+        medioDia: esMedio,
         notas: registro.notas ?? 'RH',
       });
       setAutoDias(false);
     }
   }, [registro]);
 
+  // Recalcula días cuando cambian las fechas o se activa medio día
   useEffect(() => {
-    if (autoDias && form.inicio && form.fin) {
+    if (!autoDias) return;
+
+    if (form.medioDia && form.inicio) {
+      setForm((f) => ({ ...f, fin: f.inicio, dias: 0.5 }));
+      return;
+    }
+    if (form.inicio && form.fin) {
       const h = diasHabilesEntre(form.inicio, form.fin);
       setForm((f) => ({ ...f, dias: h }));
     }
-  }, [form.inicio, form.fin, autoDias]);
+  }, [form.inicio, form.fin, form.medioDia, autoDias]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -113,6 +106,27 @@ export default function VacacionForm({ empleados, registro, onDone }) {
           ))}
         </select>
       </div>
+
+      <div>
+        <label className="flex items-center gap-2 text-[13px]">
+          <input
+            type="checkbox"
+            checked={form.medioDia}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setAutoDias(true);
+              setForm((f) => ({
+                ...f,
+                medioDia: v,
+                // si prende medio día y hay fecha inicial, igualar fin
+                fin: v && f.inicio ? f.inicio : f.fin,
+              }));
+            }}
+          />
+          <span>Medio día (misma fecha inicial y final, cuenta 0.5)</span>
+        </label>
+      </div>
+
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="label">Fecha inicial</label>
@@ -120,7 +134,10 @@ export default function VacacionForm({ empleados, registro, onDone }) {
             type="date" required
             className="input w-full font-mono"
             value={form.inicio}
-            onChange={(e) => set('inicio', e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setForm((f) => ({ ...f, inicio: v, fin: f.medioDia ? v : f.fin }));
+            }}
           />
         </div>
         <div>
@@ -129,10 +146,12 @@ export default function VacacionForm({ empleados, registro, onDone }) {
             type="date" required
             className="input w-full font-mono"
             value={form.fin}
+            disabled={form.medioDia}
             onChange={(e) => set('fin', e.target.value)}
           />
         </div>
       </div>
+
       <div>
         <div className="flex items-end gap-3">
           <div className="flex-1">
@@ -150,10 +169,14 @@ export default function VacacionForm({ empleados, registro, onDone }) {
               checked={autoDias}
               onChange={(e) => setAutoDias(e.target.checked)}
             />
-            Calcular L–V
+            Calcular auto
           </label>
         </div>
+        <p className="text-[11px] text-ink-faint mt-1">
+          No cuenta sábado, domingo ni festivos oficiales LFT. 24 y 31 de diciembre valen 0.5.
+        </p>
       </div>
+
       <div>
         <label className="label">Origen / notas</label>
         <input
@@ -164,7 +187,7 @@ export default function VacacionForm({ empleados, registro, onDone }) {
           placeholder="RH, Histórico (CONTPAQi), etc."
         />
       </div>
-      {/* Aviso de saldo tomable del colaborador seleccionado */}
+
       {calcSel && (
         <div
           className="text-xs border p-2"
@@ -177,8 +200,7 @@ export default function VacacionForm({ empleados, registro, onDone }) {
           }}
         >
           <strong>Tomable hoy:</strong>{' '}
-          <span className="font-mono">{tomableEfectivo}</span> día(s)
-          <span className="text-ink-faint"> (ya cerrados por aniversarios, D − E)</span>.
+          <span className="font-mono">{tomableEfectivo}</span> día(s).
           {excede && (
             <div className="mt-1">
               ⚠ Está intentando capturar <strong>{form.dias}</strong> día(s), más de los
