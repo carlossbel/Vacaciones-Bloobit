@@ -9,8 +9,8 @@ import Modal from '../components/Modal';
 import VacacionForm from '../components/VacacionForm';
 
 export default function Padron() {
-  const { data: empleados, loading: le } = useCollection('empleados', 'no');
-  const { data: historial, loading: lh } = useCollection('historial');
+  const { data: empleados, loading: le, error: ee } = useCollection('empleados', 'no');
+  const { data: historial, loading: lh, error: eh } = useCollection('historial');
   const { config } = useConfig();
   const { canWrite } = useAuth();
   const navigate = useNavigate();
@@ -22,6 +22,31 @@ export default function Padron() {
   }, [empleados, historial, config.corte]);
 
   if (le || lh) return <Loading />;
+
+  const dbError = ee || eh;
+  if (dbError) {
+    return (
+      <div
+        className="border border-bad p-4 my-6"
+        style={{ background: 'color-mix(in srgb, var(--c-bad) 8%, var(--c-paper))' }}
+      >
+        <h3 className="font-serif font-semibold text-[16px] text-bad mb-1">
+          No se pudo leer la base de datos
+        </h3>
+        <p className="text-[13px] text-ink-soft">
+          Firestore devolvió un error. Lo más común es que las reglas del proyecto estén
+          bloqueando la lectura.
+        </p>
+        <pre className="font-mono text-[11.5px] text-bad bg-paper border border-rule p-2 mt-2 overflow-x-auto">
+{dbError.code ? `[${dbError.code}] ` : ''}{dbError.message}
+        </pre>
+        <p className="text-[12px] text-ink-soft mt-3">
+          Si eres administrador: entra a Firebase Console → Firestore → Rules y
+          publica reglas que permitan lectura. Pide apoyo a IT si no estás seguro.
+        </p>
+      </div>
+    );
+  }
 
   const KPI = ({ label, value, sub, tone = 'ink' }) => (
     <div className="border border-rule bg-paper px-4 py-3">
