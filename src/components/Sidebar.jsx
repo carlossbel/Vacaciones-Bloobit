@@ -2,12 +2,13 @@ import { NavLink } from 'react-router-dom';
 import { useAuth, ROL_LABEL } from '../context/AuthContext';
 
 const NAV = [
-  { to: '/',          label: 'Padrón' },
-  { to: '/kardex',    label: 'Kardex Individual' },
-  { to: '/historial', label: 'Historial' },
-  { to: '/reportes',  label: 'Reportes' },
-  { to: '/admin',     label: 'Administración' },
-  { to: '/ayuda',     label: 'Ayuda' },
+  { to: '/',             label: 'Padrón' },
+  { to: '/esta-semana',  label: 'Esta semana' },
+  { to: '/kardex',       label: 'Kardex Individual' },
+  { to: '/historial',    label: 'Historial' },
+  { to: '/reportes',     label: 'Reportes' },
+  { to: '/admin',        label: 'Administración' },
+  { to: '/ayuda',        label: 'Ayuda' },
 ];
 
 export default function Sidebar() {
